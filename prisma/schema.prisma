@@ -1,0 +1,198 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider     = "postgresql"
+  url          = env("DATABASE_URL")
+}
+
+enum UploadStatus {
+  PENDING
+  PROCESSING
+  FAILED
+  SUCCESS
+}
+
+model File {
+  id   String @id @default(cuid())
+  name String
+
+  uploadStatus UploadStatus @default(PENDING)
+
+  url      String
+  key      String
+  messages Message[]
+  images   ExtractedImage[]
+  chapters Chapter[]
+  studentProgress StudentProgress?
+  quizQuestions QuizQuestion[]
+  messageFeedback MessageFeedback[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Message {
+  id   String @id @default(cuid())
+  text String @db.Text()
+
+  isUserMessage Boolean
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  File      File?    @relation(fields: [fileId], references: [id])
+  fileId    String?
+  
+  feedback  MessageFeedback?
+}
+
+enum FeedbackType {
+  THUMBS_UP
+  THUMBS_DOWN
+}
+
+enum FeedbackCategory {
+  TOO_COMPLEX
+  INCORRECT_INFO
+  MISSING_CONTEXT
+  OFF_TOPIC
+  OTHER
+}
+
+model MessageFeedback {
+  id                String            @id @default(cuid())
+  messageId         String            @unique
+  fileId            String
+  feedbackType      FeedbackType
+  feedbackReason    String?           @db.Text()
+  feedbackCategory  FeedbackCategory?
+  correctedResponse String?           @db.Text()
+  
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  
+  message           Message           @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  file              File              @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  
+  @@index([messageId])
+  @@index([fileId])
+  @@index([feedbackType])
+}
+
+model ExtractedImage {
+  id             String   @id @default(cuid())
+  fileId         String
+  pageNumber     Int
+  imageUrl       String
+  imageKey       String   // UploadThing key or Cloudinary ID for deletion
+  cloudinaryId   String?  // Cloudinary public ID for smart extraction
+  
+  // Context
+  caption        String?  @db.Text()
+  contextBefore  String   @db.Text()
+  contextAfter   String   @db.Text()
+  nearbyText     String   @db.Text() // Combined surrounding text
+  
+  // Position on page
+  x              Float?
+  y              Float?
+  width          Float?
+  height         Float?
+  
+  // Metadata
+  imageType      String?  // diagram, chart, photo, etc.
+  topics         String[] // Related topics for better search
+  chapter        String?  // Chapter title if detected
+  chapterNumber  Int?     // Chapter number if detected
+  relevanceScore Int      @default(50) // How important this image is (0-100)
+  imageCount     Int      @default(1) // Number of images on this page
+  
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  // Relations
+  file           File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  
+  @@index([fileId, pageNumber])
+  @@index([fileId, chapterNumber])
+  @@index([fileId, relevanceScore])
+}
+
+model Chapter {
+  id            String   @id @default(cuid())
+  fileId        String
+  chapterNumber Int
+  title         String
+  content       String   @db.Text()
+  startPage     Int
+  endPage       Int
+  topics        Topic[]
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  file          File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  
+  @@unique([fileId, chapterNumber])
+  @@index([fileId])
+}
+
+model Topic {
+  id            String   @id @default(cuid())
+  chapterId     String
+  topicNumber   Int
+  title         String
+  content       String   @db.Text()
+  estimatedTime Int      // in minutes
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  chapter       Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  
+  @@unique([chapterId, topicNumber])
+  @@index([chapterId])
+}
+
+model StudentProgress {
+  id                String   @id @default(cuid())
+  fileId            String
+  currentChapter    Int      @default(1)
+  currentTopic      Int?
+  completedChapters Int[]    @default([])
+  completedTopics   String[] @default([]) // Array of topic IDs
+  quizScores        Json     @default("{}") // Chapter number -> score mapping
+  lastInteraction   DateTime @default(now())
+  isFirstTime       Boolean  @default(true)
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  file              File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  
+  @@unique([fileId])
+  @@index([fileId])
+}
+
+model QuizQuestion {
+  id            String   @id @default(cuid())
+  fileId        String
+  chapterNumber Int
+  question      String   @db.Text()
+  options       Json     // Array of options
+  correctAnswer String
+  explanation   String   @db.Text()
+  difficulty    String   // easy, medium, hard
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  file          File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  
+  @@index([fileId, chapterNumber])
+}
+
